@@ -1,0 +1,13 @@
+#:schema https://mise.jdx.dev/schema/mise.json
+min_version = "2026.12.4"
+[tools]
+go = "1.27.4"
+golangci-lint = "2.15.0"
+goreleaser = "latest"
+jactionlint = "2.7.0"
+prek = "0.5.12"
+
+[settings]
+lockfile = true
+lockfile_platforms = ["linux-x64", "linux-arm64", "macos-x64", "macos-arm64"]
+minimum_release_age = "7d"

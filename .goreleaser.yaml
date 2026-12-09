@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+version: 2
+
+project_name: sublinear
+
+builds:
+  - id: sublinear
+    main: ./cmd/sublinear
+    binary: sublinear
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  # Release Please manages CHANGELOG.md and GitHub Release notes.
+  disable: true
+
+release:
+  # Attach binaries to the GitHub Release created by Release Please without overwriting its notes.
+  mode: keep-existing
