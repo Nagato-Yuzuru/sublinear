@@ -79,7 +79,9 @@ type Config struct {
 	Upstream *url.URL
 	// TokenFile holds the access token of the Linear app the proxy acts as.
 	TokenFile string
-	Tools     Tools
+	// ClientID is the OAuth client ID of the selected Linear app, if configured.
+	ClientID string
+	Tools    Tools
 }
 
 // Tools selects which upstream tools the proxy exposes.
@@ -112,6 +114,7 @@ func (t Tools) Exposes(name string) bool {
 type Overrides struct {
 	Upstream  string
 	TokenFile string
+	ClientID  string
 }
 
 // Source says where a session's configuration comes from.
@@ -130,6 +133,10 @@ type Source struct {
 	Dirs Dirs
 }
 
+type appSettings struct {
+	ClientID string `koanf:"client_id"`
+}
+
 // settings is the shape of the configuration before it is parsed: what the
 // file, the environment, and the command line may say.
 type settings struct {
@@ -139,6 +146,7 @@ type settings struct {
 		Deny  []string `koanf:"deny"`
 		Allow []string `koanf:"allow"`
 	} `koanf:"tools"`
+	Apps map[string]appSettings `koanf:"apps"`
 }
 
 // envKeys maps the environment variables that carry settings to their keys.
@@ -173,8 +181,28 @@ func Load(src Source) (Config, error) {
 	if cfg.Tools.Allow, err = parsePatterns(raw.Tools.Allow); err != nil {
 		return Config{}, err
 	}
+	for name := range raw.Apps {
+		if _, err := ParseAppName(name); err != nil {
+			return Config{}, err
+		}
+	}
 	cfg.TokenFile = cmp.Or(raw.TokenFile, src.Dirs.TokenFile(src.App))
+	cfg.ClientID = cmp.Or(
+		strings.TrimSpace(src.Overrides.ClientID),
+		strings.TrimSpace(lookupEnv(src.Environ, "SUBLINEAR_CLIENT_ID")),
+		strings.TrimSpace(raw.Apps[src.App.String()].ClientID),
+	)
 	return cfg, nil
+}
+
+func lookupEnv(environ []string, key string) string {
+	prefix := key + "="
+	for _, entry := range environ {
+		if val, ok := strings.CutPrefix(entry, prefix); ok {
+			return val
+		}
+	}
+	return ""
 }
 
 // gather collects the settings from every layer, without interpreting them.
