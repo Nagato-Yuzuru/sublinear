@@ -1,0 +1,4 @@
+#!/bin/sh
+cat <<'EOF'
+{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"# Linear via sublinear\n\n- Route all Linear reads and writes through the **`sublinear`** MCP server (OAuth app identity). Call a separate **`linear`** MCP server (`ask`-gated personal identity) only when the person explicitly asks you to act as them (such as closing a top-level issue to `Done` and removing `agent`, creating labels, or deleting items). When `sublinear` offers `sublinear_unavailable` or rejects a call, report its message to the person and stay on `sublinear` (call `sublinear_unavailable` to reconnect in place once fixed).\n- The **`agent`** label marks any unconfirmed agent write (including drafted specs and RFCs); the person removes `agent` to mark it verified. Owned repositories belong to their Linear `project`, while external OSS repositories use existing `repo:*` and `kind:*` labels."}}
+EOF
