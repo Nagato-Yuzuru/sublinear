@@ -69,11 +69,14 @@ func TestLoadRejects(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]string{
-		"syntax error":       `[tools`,
-		"unknown key":        "[tools]\ndenny = [\"x\"]\n",
-		"malformed pattern":  "[tools]\ndeny = [\"[\"]\n",
-		"upstream not a URL": "upstream = \"mcp.linear.app\"\n",
-		"upstream not http":  "upstream = \"file:///etc/passwd\"\n",
+		"syntax error":         `[tools`,
+		"unknown key":          "[tools]\ndenny = [\"x\"]\n",
+		"top-level client_id":  "client_id = \"nope\"\n",
+		"secret in app config": "[apps.agy]\nclient_secret = \"nope\"\n",
+		"invalid app name":     "[apps.Bad]\nclient_id = \"x\"\n",
+		"malformed pattern":    "[tools]\ndeny = [\"[\"]\n",
+		"upstream not a URL":   "upstream = \"mcp.linear.app\"\n",
+		"upstream not http":    "upstream = \"file:///etc/passwd\"\n",
 	}
 	for name, content := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -200,5 +203,78 @@ func TestParseAppName(t *testing.T) {
 		if _, err := config.ParseAppName(name); !errors.Is(err, config.ErrInvalid) {
 			t.Errorf("ParseAppName(%q) error = %v, want ErrInvalid", name, err)
 		}
+	}
+}
+
+func TestLoadClientID(t *testing.T) {
+	t.Parallel()
+
+	file := write(t, `
+[apps.agy]
+client_id = "from-file"
+
+[apps."pi.2"]
+client_id = "dotted-app"
+`)
+	pi2, err := config.ParseAppName("pi.2")
+	if err != nil {
+		t.Fatalf("ParseAppName: %v", err)
+	}
+	other, err := config.ParseAppName("other")
+	if err != nil {
+		t.Fatalf("ParseAppName: %v", err)
+	}
+
+	tests := []struct {
+		name string
+		src  config.Source
+		want string
+	}{
+		{
+			name: "from app table",
+			src:  config.Source{App: agy(t), File: file},
+			want: "from-file",
+		},
+		{
+			name: "dotted app name",
+			src:  config.Source{App: pi2, File: file},
+			want: "dotted-app",
+		},
+		{
+			name: "unconfigured app gets empty client_id",
+			src:  config.Source{App: other, File: file},
+			want: "",
+		},
+		{
+			name: "environment overrides file",
+			src: config.Source{
+				App:     agy(t),
+				File:    file,
+				Environ: []string{"SUBLINEAR_CLIENT_ID=from-env"},
+			},
+			want: "from-env",
+		},
+		{
+			name: "flag overrides environment",
+			src: config.Source{
+				App:       agy(t),
+				File:      file,
+				Environ:   []string{"SUBLINEAR_CLIENT_ID=from-env"},
+				Overrides: config.Overrides{ClientID: "from-flag"},
+			},
+			want: "from-flag",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := config.Load(tc.src)
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if got.ClientID != tc.want {
+				t.Errorf("ClientID = %q, want %q", got.ClientID, tc.want)
+			}
+		})
 	}
 }

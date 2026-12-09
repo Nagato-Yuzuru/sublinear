@@ -31,6 +31,7 @@ func TestRun(t *testing.T) {
 	tests := []struct {
 		name       string
 		args       []string
+		stdin      string
 		wantErr    error // nil means success; errAny means any failure
 		wantStdout string
 	}{
@@ -40,9 +41,15 @@ func TestRun(t *testing.T) {
 		{name: "serve requires an app", args: []string{"serve"}, wantErr: errAny},
 		{name: "refresh requires an app", args: []string{"token", "refresh"}, wantErr: errAny},
 		{
-			name:    "refresh requires credentials in the environment",
+			name:    "refresh requires credentials when non-interactive",
 			args:    []string{"token", "refresh", "--app", "agy"},
 			wantErr: errNoCredentials,
+		},
+		{
+			name:    "refresh rejects empty stdin secret",
+			args:    []string{"token", "refresh", "--app", "agy", "--client-id", "id", "--client-secret-file", "-"},
+			stdin:   "   \n",
+			wantErr: errSecretEmpty,
 		},
 		{
 			name: "config check reports the effective configuration",
@@ -50,6 +57,7 @@ func TestRun(t *testing.T) {
 			wantStdout: "config:     " + filepath.Join(dir, "config", "sublinear", "config.toml") + " (absent; defaults apply)\n" +
 				"upstream:   https://example.test/mcp\n" +
 				"token file: " + filepath.Join(dir, "state", "sublinear", "agy.token") + "\n" +
+				"client id:  (none)\n" +
 				"deny:       delete_*\n" +
 				"allow:      (none)\n",
 		},
@@ -65,7 +73,7 @@ func TestRun(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			err := run(t.Context(), tc.args, &stdout, &stderr)
+			err := run(t.Context(), tc.args, strings.NewReader(tc.stdin), &stdout, &stderr)
 			switch {
 			case tc.wantErr == nil && err != nil:
 				t.Fatalf("run(%v) = %v, want success", tc.args, err)
@@ -148,5 +156,161 @@ func checkRefreshed(t *testing.T, file, output, wantOutput string) {
 	}
 	if !strings.Contains(output, wantOutput) {
 		t.Errorf("output = %q, want it to contain %q", output, wantOutput)
+	}
+}
+
+func TestResolveCredentials(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	secretPath := filepath.Join(dir, "secret")
+	if err := os.WriteFile(secretPath, []byte("from-file\n"), 0o600); err != nil {
+		t.Fatalf("write secret file: %v", err)
+	}
+	emptyPath := filepath.Join(dir, "empty")
+	if err := os.WriteFile(emptyPath, []byte(" \n "), 0o600); err != nil {
+		t.Fatalf("write empty secret file: %v", err)
+	}
+	bigPath := filepath.Join(dir, "big")
+	if err := os.WriteFile(bigPath, bytes.Repeat([]byte("a"), maxSecretBytes+1), 0o600); err != nil {
+		t.Fatalf("write big secret file: %v", err)
+	}
+
+	nonTTY := func() bool { return false }
+	tty := func() bool { return true }
+	noPass := func() (string, error) { return "", errors.New("unexpected password prompt") }
+
+	tests := []struct {
+		name       string
+		in         secretInput
+		wantErr    error
+		wantPrompt string
+	}{
+		{
+			name: "env secret",
+			in: secretInput{
+				clientID:     "id",
+				envSecret:    "from-env",
+				stdin:        strings.NewReader(""),
+				isTerminal:   nonTTY,
+				readPassword: noPass,
+			},
+		},
+		{
+			name: "secret file overrides env",
+			in: secretInput{
+				clientID:     "id",
+				secretFile:   secretPath,
+				envSecret:    "from-env",
+				stdin:        strings.NewReader(""),
+				isTerminal:   nonTTY,
+				readPassword: noPass,
+			},
+		},
+		{
+			name: "stdin secret via dash",
+			in: secretInput{
+				clientID:     "id",
+				secretFile:   "-",
+				stdin:        strings.NewReader("from-stdin\n"),
+				isTerminal:   nonTTY,
+				readPassword: noPass,
+			},
+		},
+		{
+			name: "empty secret file does not fall back to env",
+			in: secretInput{
+				clientID:     "id",
+				secretFile:   emptyPath,
+				envSecret:    "from-env",
+				stdin:        strings.NewReader(""),
+				isTerminal:   nonTTY,
+				readPassword: noPass,
+			},
+			wantErr: errSecretEmpty,
+		},
+		{
+			name: "oversized secret file is rejected",
+			in: secretInput{
+				clientID:     "id",
+				secretFile:   bigPath,
+				stdin:        strings.NewReader(""),
+				isTerminal:   nonTTY,
+				readPassword: noPass,
+			},
+			wantErr: errSecretTooLarge,
+		},
+		{
+			name: "missing secret file fails",
+			in: secretInput{
+				clientID:     "id",
+				secretFile:   filepath.Join(dir, "missing"),
+				stdin:        strings.NewReader(""),
+				isTerminal:   nonTTY,
+				readPassword: noPass,
+			},
+			wantErr: os.ErrNotExist,
+		},
+		{
+			name: "non-tty without secret fails fast",
+			in: secretInput{
+				clientID:     "id",
+				stdin:        strings.NewReader("ignored\n"),
+				isTerminal:   nonTTY,
+				readPassword: noPass,
+			},
+			wantErr: errNoCredentials,
+		},
+		{
+			name: "dash secret file never prompts for missing client_id",
+			in: secretInput{
+				secretFile:   "-",
+				stdin:        strings.NewReader("secret\n"),
+				isTerminal:   tty,
+				readPassword: noPass,
+			},
+			wantErr: errNoCredentials,
+		},
+		{
+			name: "tty prompts for missing client_id and secret",
+			in: secretInput{
+				stdin:        strings.NewReader("prompted-id\n"),
+				isTerminal:   tty,
+				readPassword: func() (string, error) { return "prompted-secret", nil },
+			},
+			wantPrompt: "Client ID: Client secret: \n",
+		},
+		{
+			name: "tty prompts only for secret when client_id is set",
+			in: secretInput{
+				clientID:     "id",
+				stdin:        strings.NewReader(""),
+				isTerminal:   tty,
+				readPassword: func() (string, error) { return "prompted-secret", nil },
+			},
+			wantPrompt: "Client secret: \n",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var stderr bytes.Buffer
+			in := tc.in
+			in.stderr = &stderr
+			_, err := resolveCredentials(in)
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("resolveCredentials() error = %v, want %v", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("resolveCredentials() = %v, want nil", err)
+			}
+			if stderr.String() != tc.wantPrompt {
+				t.Errorf("stderr = %q, want %q", stderr.String(), tc.wantPrompt)
+			}
+		})
 	}
 }

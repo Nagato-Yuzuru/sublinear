@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -42,8 +43,8 @@ func configCheckCommand() *cobra.Command {
 			if _, err := os.Stat(file); errors.Is(err, fs.ErrNotExist) {
 				file += " (absent; defaults apply)"
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "config:     %s\nupstream:   %s\ntoken file: %s\ndeny:       %s\nallow:      %s\n",
-				file, cfg.Upstream, cfg.TokenFile, list(cfg.Tools.Denials()), list(cfg.Tools.Allow))
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "config:     %s\nupstream:   %s\ntoken file: %s\nclient id:  %s\ndeny:       %s\nallow:      %s\n",
+				file, cfg.Upstream, cfg.TokenFile, cmp.Or(cfg.ClientID, "(none)"), list(cfg.Tools.Denials()), list(cfg.Tools.Allow))
 			if err != nil {
 				return fmt.Errorf("write report: %w", err)
 			}
