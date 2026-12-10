@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "sublinear": {
+      "command": "sublinear",
+      "args": [
+        "serve",
+        "--app",
+        "agy"
+      ]
+    }
+  }
+}

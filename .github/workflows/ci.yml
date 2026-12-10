@@ -10,6 +10,10 @@ on:
       - ".golangci.yml"
       - "mise.toml"
       - "mise.lock"
+      - "skills/**"
+      - "plugins/**"
+      - ".claude-plugin/**"
+      - ".release-please-manifest.json"
       - ".github/workflows/ci.yml"
   pull_request:
   workflow_dispatch:
