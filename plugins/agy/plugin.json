@@ -1,6 +1,6 @@
 {
   "name": "sublinear",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "description": "Linear MCP proxy that lets a coding agent act as a Linear app, not as you",
   "author": {
     "name": "Nagato-Yuzuru",
