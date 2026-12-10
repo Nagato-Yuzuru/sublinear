@@ -84,29 +84,35 @@ type Config struct {
 	Tools    Tools
 }
 
-// Tools selects which upstream tools the proxy exposes.
+// Tools selects which upstream tools the proxy exposes: the person's own
+// rules first, then sublinear's catalog. A tool neither knows is hidden.
 type Tools struct {
-	// Deny hides the matching tools, in addition to the built-in denials.
+	// Deny hides the matching tools.
 	Deny []Pattern
-	// Allow exposes the matching tools even when a denial matches them.
+	// Allow exposes the matching tools, even when a denial matches them.
 	Allow []Pattern
-}
-
-// builtinDeny hides tools no card workflow needs and whose effect cannot be undone.
-func builtinDeny() []Pattern { return []Pattern{{glob: "delete_*"}} }
-
-// Denials returns every denial in effect, built-in ones first.
-func (t Tools) Denials() []Pattern {
-	return slices.Concat(builtinDeny(), t.Deny)
 }
 
 // Exposes reports whether the tool called name is offered to the harness.
 func (t Tools) Exposes(name string) bool {
 	matches := func(p Pattern) bool { return p.Matches(name) }
-	if slices.ContainsFunc(t.Allow, matches) {
+	switch {
+	case slices.ContainsFunc(t.Allow, matches):
 		return true
+	case slices.ContainsFunc(t.Deny, matches):
+		return false
+	default:
+		exposed, _ := catalogDecision(name) // false for a tool the catalog has not reviewed
+		return exposed
 	}
-	return !slices.ContainsFunc(t.Denials(), matches)
+}
+
+// Reviewed reports whether someone has decided about the tool called name:
+// it is in the catalog, or one of the person's rules names it.
+func (t Tools) Reviewed(name string) bool {
+	matches := func(p Pattern) bool { return p.Matches(name) }
+	_, inCatalog := catalogDecision(name)
+	return inCatalog || slices.ContainsFunc(t.Allow, matches) || slices.ContainsFunc(t.Deny, matches)
 }
 
 // Overrides are the settings given on the command line. Empty fields

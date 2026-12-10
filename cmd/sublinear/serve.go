@@ -62,16 +62,14 @@ func serve(ctx context.Context, src config.Source, stderr io.Writer) error {
 	self := &mcp.Implementation{Name: "sublinear", Version: buildVersion()}
 	srv := mcp.NewServer(self, nil)
 
-	dial := func(ctx context.Context, endpoint string, token func() (string, error)) (*mcp.ClientSession, error) {
-		return mcp.NewClient(self, nil).Connect(ctx, proxy.UpstreamTransport(endpoint, token), nil)
-	}
 	origin := func(ctx context.Context) guard.Origin {
 		info := workspace.Detect(ctx, dir) // per call: the branch changes during a session
 		return guard.Origin{Host: host, Repo: info.Repo, Branch: info.Branch}
 	}
-	p := proxy.New(srv, connector(src, dial), proxy.Options{
+	p := proxy.New(srv, connector(src, dialer(self)), proxy.Options{
 		Intercept: intercept(origin),
 		Renew:     renewCommand(src.App),
+		Review:    reviewCommand(src.App),
 		Logger:    logger,
 	})
 	defer p.Close()
@@ -105,6 +103,13 @@ func intercept(origin func(context.Context) guard.Origin) proxy.Intercept {
 		default:
 			return nil, fmt.Errorf("%w: %T", errVerdict, verdict)
 		}
+	}
+}
+
+// dialer returns the dialFunc that reaches Linear over the network as self.
+func dialer(self *mcp.Implementation) dialFunc {
+	return func(ctx context.Context, endpoint string, token func() (string, error)) (*mcp.ClientSession, error) {
+		return mcp.NewClient(self, nil).Connect(ctx, proxy.UpstreamTransport(endpoint, token), nil) //nolint:wrapcheck // the connector wraps it with the endpoint
 	}
 }
 
@@ -150,8 +155,19 @@ func connector(src config.Source, dial dialFunc) proxy.Connect {
 			_ = session.Close() //nolint:errcheck // the identity error is the one worth reporting
 			return proxy.Upstream{}, fmt.Errorf("identity check: %w", err)
 		}
-		return proxy.Upstream{Session: session, Expose: cfg.Tools.Exposes, Endpoint: endpoint, Identity: viewer.Name}, nil
+		return proxy.Upstream{
+			Session:  session,
+			Expose:   cfg.Tools.Exposes,
+			Reviewed: cfg.Tools.Reviewed,
+			Endpoint: endpoint,
+			Identity: viewer.Name,
+		}, nil
 	}
+}
+
+// reviewCommand is what the person runs to see the tools awaiting review.
+func reviewCommand(app config.AppName) string {
+	return "sublinear tools --app " + app.String()
 }
 
 // renewCommand is what the person runs to renew app's token.

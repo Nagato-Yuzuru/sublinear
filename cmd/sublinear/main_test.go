@@ -58,7 +58,7 @@ func TestRun(t *testing.T) {
 				"upstream:   https://example.test/mcp\n" +
 				"token file: " + filepath.Join(dir, "state", "sublinear", "agy.token") + "\n" +
 				"client id:  (none)\n" +
-				"deny:       delete_*\n" +
+				"deny:       (none)\n" +
 				"allow:      (none)\n",
 		},
 		{

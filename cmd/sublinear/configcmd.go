@@ -44,7 +44,7 @@ func configCheckCommand() *cobra.Command {
 				file += " (absent; defaults apply)"
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "config:     %s\nupstream:   %s\ntoken file: %s\nclient id:  %s\ndeny:       %s\nallow:      %s\n",
-				file, cfg.Upstream, cfg.TokenFile, cmp.Or(cfg.ClientID, "(none)"), list(cfg.Tools.Denials()), list(cfg.Tools.Allow))
+				file, cfg.Upstream, cfg.TokenFile, cmp.Or(cfg.ClientID, "(none)"), list(cfg.Tools.Deny), list(cfg.Tools.Allow))
 			if err != nil {
 				return fmt.Errorf("write report: %w", err)
 			}

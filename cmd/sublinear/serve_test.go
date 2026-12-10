@@ -106,6 +106,9 @@ func TestConnector(t *testing.T) {
 	if up.Expose("delete_comment") || !up.Expose("save_comment") {
 		t.Error("Expose does not apply the configured tool rules")
 	}
+	if !up.Reviewed("delete_comment") || up.Reviewed("brand_new") {
+		t.Error("Reviewed does not apply the catalog")
+	}
 	if up.Endpoint != "https://linear.test/mcp" || up.Identity != "Claude Agent" {
 		t.Errorf("connection described as %q acting as %q, want the upstream and the app's name", up.Endpoint, up.Identity)
 	}
