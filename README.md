@@ -1,11 +1,11 @@
 # sublinear
 
-`sublinear` is a local MCP stdio proxy in front of Linear's hosted MCP server (`https://mcp.linear.app/mcp`) that lets a coding agent act as a Linear OAuth app instead of acting as you.
+A personal control plane for coding agents built on Linear. It wraps Linear's hosted MCP (`https://mcp.linear.app/mcp`) in a local stdio proxy and bundles harness skills (`write-issue`, `work-issue`) so agents track work privately in Linear instead of publishing to GitHub.
 
-- **App-only identity.** Refuses personal tokens (`whoami` must end in `@oauthapp.linear.app`).
-- **Write provenance.** Appends `*<host> · <repo>@<branch>*` to new issues and comments (`<repo>` comes from `git config sublinear.repo`, then `upstream`, then `origin`), and attaches `agent` plus any existing `repo:<repo>` label to new issues.
-- **Human acceptance gate.** Hides `delete_*` tools by default, requires incremental `addLabels` / `removeLabels` on updates, and blocks top-level issue completion and `agent` label removal.
-- **Live token rotation.** Reads `$XDG_STATE_HOME/sublinear/<app>.token` on each request, and stays alive with a `sublinear_unavailable` reconnect tool when the token is missing or expired.
+- **App-only identity.** Agents act as Linear OAuth apps (one per harness) rather than your personal account, so Linear natively separates agent work from human decisions.
+- **Self-contained tickets.** Issues carry enough context alongside the target repository and Linear links for any agent on any harness or device to pick up work without prior conversation memory.
+- **Inbox-driven attention.** Routine progress stays quiet. Blockers, decisions, and final acceptance surface in your Linear Inbox via `@mention` comments.
+- **Human-owned boundaries.** Deletion, external sharing or code-host actions, workspace structure, and top-level acceptance stay with you.
 
 ## Install CLI
 
