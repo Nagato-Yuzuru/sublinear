@@ -12,14 +12,6 @@ on:
       - "mise.lock"
       - ".github/workflows/ci.yml"
   pull_request:
-    paths:
-      - "**/*.go"
-      - "go.mod"
-      - "go.sum"
-      - ".golangci.yml"
-      - "mise.toml"
-      - "mise.lock"
-      - ".github/workflows/ci.yml"
   workflow_dispatch:
 
 permissions:
