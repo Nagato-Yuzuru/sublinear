@@ -43,7 +43,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	root.SetErr(stderr)
 	root.SetVersionTemplate("{{.Version}}\n")
 	//nolint:contextcheck // cobra hands each command its context through cmd.Context(), set by ExecuteContext below
-	root.AddCommand(serveCommand(), tokenCommand(), configCommand())
+	root.AddCommand(serveCommand(), tokenCommand(), configCommand(), toolsCommand())
 	return root.ExecuteContext(ctx) //nolint:wrapcheck // the command's error is already the message to show
 }
 

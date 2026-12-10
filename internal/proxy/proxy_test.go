@@ -256,6 +256,47 @@ func TestReloadAppliesExposeAndIntercept(t *testing.T) {
 	}
 }
 
+func TestReloadReportsUnreviewedTools(t *testing.T) {
+	t.Parallel()
+
+	upstream := echoUpstream("save_comment", "brand_new")
+	local := mcp.NewServer(&mcp.Implementation{Name: "sublinear", Version: "0"}, nil)
+	var log bytes.Buffer
+	p := proxy.New(local, func(context.Context) (proxy.Upstream, error) {
+		//nolint:contextcheck // the fake upstream lives for the test, not for one connect call
+		return proxy.Upstream{
+			Session:  connect(t, upstream),
+			Expose:   func(tool string) bool { return tool == "save_comment" },
+			Reviewed: func(tool string) bool { return tool == "save_comment" },
+		}, nil
+	}, proxy.Options{Review: "sublinear tools --app claude", Logger: slog.New(slog.NewTextHandler(&log, nil))})
+	if err := p.Reload(t.Context()); err != nil {
+		t.Fatalf("Reload: %v", err)
+	}
+	harness := connect(t, local)
+
+	if got := toolNames(t, harness); !slices.Equal(got, []string{"save_comment"}) {
+		t.Fatalf("tools = %v, want the unreviewed tool hidden", got)
+	}
+	if !strings.Contains(log.String(), "unreviewed") || !strings.Contains(log.String(), "brand_new") {
+		t.Errorf("log = %q, want a warning naming brand_new", log.String())
+	}
+
+	call := func() []string {
+		res, err := harness.CallTool(t.Context(), &mcp.CallToolParams{Name: "save_comment", Arguments: map[string]any{"body": "hi"}})
+		if err != nil {
+			t.Fatalf("CallTool: %v", err)
+		}
+		return texts(t, res)
+	}
+	if got := call(); len(got) != 2 || !strings.Contains(got[1], "brand_new") || !strings.Contains(got[1], "sublinear tools --app claude") {
+		t.Errorf("first call = %q, want the result then a notice naming the tool and the review command", got)
+	}
+	if got := call(); len(got) != 1 {
+		t.Errorf("second call = %q, want the notice only once per connection", got)
+	}
+}
+
 func TestReloadFollowsTheUpstream(t *testing.T) {
 	t.Parallel()
 

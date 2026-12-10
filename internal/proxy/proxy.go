@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -98,6 +99,9 @@ type Options struct {
 	// Renew is the command that renews the access token. The agent is told
 	// to pass it on to the person when the upstream rejects the token.
 	Renew string
+	// Review is the command that lists the upstream tools awaiting review.
+	// The agent is told to pass it on to the person when there are any.
+	Review string
 	// Logger receives one event per connection attempt. Nil discards them.
 	Logger *slog.Logger
 }
@@ -111,6 +115,10 @@ type Upstream struct {
 	Identity string
 	// Expose reports whether a tool is offered to the harness. Nil offers all.
 	Expose func(tool string) bool
+	// Reviewed reports whether someone has decided about a tool. The upstream
+	// tools it does not know are reported in the log and to the agent. Nil
+	// knows all.
+	Reviewed func(tool string) bool
 }
 
 // Connect establishes the upstream connection from the current configuration
@@ -170,6 +178,21 @@ func (idle) call(context.Context, *mcp.CallToolParams) (*mcp.CallToolResult, err
 type connected struct {
 	session *mcp.ClientSession
 	tools   []*mcp.Tool
+	// unreviewed names the upstream tools no one has decided about.
+	unreviewed []string
+	// told is set once the agent has been told about unreviewed.
+	told *atomic.Bool
+}
+
+// notice returns, once per connection, what the agent is to tell the person
+// about unreviewed tools. It is empty when there is nothing to tell.
+func (c connected) notice(review string) string {
+	if len(c.unreviewed) == 0 || !c.told.CompareAndSwap(false, true) {
+		return ""
+	}
+	return fmt.Sprintf("sublinear: Linear offers tools that sublinear has not reviewed, so they are hidden: %s. "+
+		"Tell the person; each needs a decision in sublinear's tool catalog (`%s` lists them).",
+		strings.Join(c.unreviewed, ", "), review)
 }
 
 func (c connected) offer(p *Proxy) {
@@ -256,6 +279,10 @@ func (p *Proxy) Reload(ctx context.Context) error {
 	p.enter(next)
 	p.opts.Logger.InfoContext(ctx, "upstream connected",
 		slog.String("upstream", up.Endpoint), slog.String("identity", up.Identity), slog.Int("tools", len(next.tools)))
+	if len(next.unreviewed) > 0 {
+		p.opts.Logger.WarnContext(ctx, "upstream offers unreviewed tools; they are hidden",
+			slog.Any("tools", next.unreviewed))
+	}
 	return nil
 }
 
@@ -271,7 +298,7 @@ func (p *Proxy) dial(ctx context.Context) (connected, Upstream, error) {
 	if err != nil {
 		return connected{}, Upstream{}, err
 	}
-	next := connected{session: up.Session}
+	next := connected{session: up.Session, told: new(atomic.Bool)}
 	for tool, err := range up.Session.Tools(ctx, nil) {
 		if err != nil {
 			next.leave()
@@ -279,6 +306,9 @@ func (p *Proxy) dial(ctx context.Context) (connected, Upstream, error) {
 		}
 		if up.Expose == nil || up.Expose(tool.Name) {
 			next.tools = append(next.tools, tool)
+		}
+		if up.Reviewed != nil && !up.Reviewed(tool.Name) {
+			next.unreviewed = append(next.unreviewed, tool.Name)
 		}
 	}
 	return next, up, nil
@@ -370,6 +400,11 @@ func (p *Proxy) send(ctx context.Context, name string, v Forward) (*mcp.CallTool
 	}
 	if v.Note != "" {
 		res.Content = append(res.Content, &mcp.TextContent{Text: v.Note})
+	}
+	if c, ok := p.current().(connected); ok {
+		if notice := c.notice(p.opts.Review); notice != "" {
+			res.Content = append(res.Content, &mcp.TextContent{Text: notice})
+		}
 	}
 	return res, nil
 }

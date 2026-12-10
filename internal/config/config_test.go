@@ -32,23 +32,28 @@ func TestExposes(t *testing.T) {
 
 	cfg, err := config.Load(config.Source{App: agy(t), File: write(t, `
 [tools]
-deny  = ["save_project", "merge_*"]
-allow = ["delete_comment"]
+deny  = ["save_comment", "merge_*"]
+allow = ["delete_comment", "new_tool"]
 `)})
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 
-	tests := map[string]bool{
-		"save_issue":        true,
-		"save_project":      false, // configured denial
-		"merge_diff":        false, // configured pattern
-		"delete_attachment": false, // built-in denial
-		"delete_comment":    true,  // allow outranks the built-in denial
+	tests := map[string]struct{ exposes, reviewed bool }{
+		"save_issue":        {exposes: true, reviewed: true},   // the catalog exposes it
+		"save_comment":      {exposes: false, reviewed: true},  // a denial outranks the catalog
+		"delete_attachment": {exposes: false, reviewed: true},  // the catalog hides it
+		"delete_comment":    {exposes: true, reviewed: true},   // an allow outranks the catalog
+		"merge_queue":       {exposes: false, reviewed: true},  // unknown to the catalog, named by a pattern
+		"new_tool":          {exposes: true, reviewed: true},   // unknown to the catalog, allowed by the person
+		"other_tool":        {exposes: false, reviewed: false}, // unknown to everyone: hidden until reviewed
 	}
 	for name, want := range tests {
-		if got := cfg.Tools.Exposes(name); got != want {
-			t.Errorf("Exposes(%q) = %v, want %v", name, got, want)
+		if got := cfg.Tools.Exposes(name); got != want.exposes {
+			t.Errorf("Exposes(%q) = %v, want %v", name, got, want.exposes)
+		}
+		if got := cfg.Tools.Reviewed(name); got != want.reviewed {
+			t.Errorf("Reviewed(%q) = %v, want %v", name, got, want.reviewed)
 		}
 	}
 }
@@ -61,7 +66,7 @@ func TestLoadMissingFileIsDefault(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	if !cfg.Tools.Exposes("save_issue") || cfg.Tools.Exposes("delete_comment") {
-		t.Errorf("default config does not apply the built-in rules")
+		t.Errorf("default config does not apply the catalog")
 	}
 }
 
@@ -185,7 +190,7 @@ func TestLoadLayers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got.Tools.Exposes("a") || got.Tools.Exposes("b_x") || !got.Tools.Exposes("from_file") {
+	if !got.Tools.Reviewed("a") || !got.Tools.Reviewed("b_x") || got.Tools.Reviewed("from_file") {
 		t.Errorf("SUBLINEAR_TOOLS_DENY did not replace the file's denials: %+v", got.Tools)
 	}
 }
